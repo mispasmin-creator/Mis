@@ -60,12 +60,14 @@ function buildHistoryReportHTML({
   if (filters.name && filters.name !== 'all') activeFiltersText.push(`Name: ${filters.name}`);
   if (filters.search) activeFiltersText.push(`Search: "${filters.search}"`);
 
+  let totalPendingTillDate = 0;
   let rowsHtml = '';
   records.forEach((r, idx) => {
     const wnd = parseFloat(r.workNotDone) || 0;
     const wndot = parseFloat(r.workNotDoneOnTime) || 0;
     const wp = parseFloat(r.weekPending) || 0;
-    const ap = parseFloat(r.allPendingTillDate) || 0;
+    const ap = parseFloat(String(r.allPendingTillDate).replace(/,/g, '')) || 0;
+    totalPendingTillDate += ap;
 
     const wndColor = wnd > 30 ? '#991b1b' : (wnd > 10 ? '#854d0e' : '#166534');
     const wndBg = wnd > 30 ? '#fee2e2' : (wnd > 10 ? '#fef9c3' : '#dcfce7');
@@ -123,18 +125,48 @@ function buildHistoryReportHTML({
     `;
   });
 
+  const formattedTotalPending = (Math.round(totalPendingTillDate * 100) / 100).toFixed(2).replace(/\.00$/, '');
+
+  // Calculate averages if not passed
+  let resolvedAverages = averages;
+  if (!resolvedAverages && records.length > 0) {
+    let targetSum = 0, actualSum = 0, wndSum = 0, wndotSum = 0, totalSum = 0, weekPendingSum = 0, allPendingSum = 0;
+    let count = 0;
+    records.forEach(r => {
+      targetSum += parseFloat(String(r.target).replace(/,/g, '')) || 0;
+      actualSum += parseFloat(String(r.actualWorkDone).replace(/,/g, '')) || 0;
+      wndSum += parseFloat(String(r.workNotDone).replace(/%/g, '').replace(/,/g, '')) || 0;
+      wndotSum += parseFloat(String(r.workNotDoneOnTime).replace(/%/g, '').replace(/,/g, '')) || 0;
+      totalSum += parseFloat(String(r.totalWorkDone).replace(/,/g, '')) || 0;
+      weekPendingSum += parseFloat(String(r.weekPending).replace(/,/g, '')) || 0;
+      allPendingSum += parseFloat(String(r.allPendingTillDate).replace(/,/g, '')) || 0;
+      count++;
+    });
+    if (count > 0) {
+      resolvedAverages = {
+        target: (targetSum / count).toFixed(2).replace(/\.00$/, ''),
+        actualWorkDone: (actualSum / count).toFixed(2).replace(/\.00$/, ''),
+        workNotDone: (wndSum / count).toFixed(2).replace(/\.00$/, ''),
+        workNotDoneOnTime: (wndotSum / count).toFixed(2).replace(/\.00$/, ''),
+        totalWorkDone: (totalSum / count).toFixed(2).replace(/\.00$/, ''),
+        weekPending: (weekPendingSum / count).toFixed(2).replace(/\.00$/, ''),
+        allPendingTillDate: (allPendingSum / count).toFixed(2).replace(/\.00$/, ''),
+      };
+    }
+  }
+
   let averageRowHtml = '';
-  if (averages && records.length > 0) {
+  if (resolvedAverages && records.length > 0) {
     averageRowHtml = `
       <tr style="background-color: #f3f4f6; font-weight: bold; border-top: 2px solid #16555a; border-bottom: 2px solid #16555a; page-break-inside: avoid; break-inside: avoid;">
         <td colspan="4" style="padding: 7px 8px; text-align: center; color: #111827; font-size: 11px; text-transform: uppercase; border-right: 1px solid #d1d5db;">Average:</td>
-        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${averages.target}</td>
-        <td style="padding: 7px 4px; text-align: center; color: #166534; font-size: 11px; border-right: 1px solid #d1d5db;">${averages.actualWorkDone}</td>
-        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${averages.workNotDone}%</td>
-        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${averages.workNotDoneOnTime}%</td>
-        <td style="padding: 7px 4px; text-align: center; color: #3730a3; font-size: 11px; border-right: 1px solid #d1d5db;">${averages.totalWorkDone}</td>
-        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${averages.weekPending}</td>
-        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${averages.allPendingTillDate}</td>
+        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${resolvedAverages.target}</td>
+        <td style="padding: 7px 4px; text-align: center; color: #166534; font-size: 11px; border-right: 1px solid #d1d5db;">${resolvedAverages.actualWorkDone}</td>
+        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${resolvedAverages.workNotDone}%</td>
+        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${resolvedAverages.workNotDoneOnTime}%</td>
+        <td style="padding: 7px 4px; text-align: center; color: #3730a3; font-size: 11px; border-right: 1px solid #d1d5db;">${resolvedAverages.totalWorkDone}</td>
+        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${resolvedAverages.weekPending}</td>
+        <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px; border-right: 1px solid #d1d5db;">${resolvedAverages.allPendingTillDate}</td>
         <td style="padding: 7px 4px; text-align: center; color: #111827; font-size: 11px;"></td>
       </tr>
     `;
@@ -174,6 +206,7 @@ function buildHistoryReportHTML({
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e5e7eb; font-size: 10.5px; color: #6b7280;">
           <div>
             <span><strong>Total Records:</strong> ${records.length}</span>
+            <span style="margin-left: 15px; color: #111827;"><strong>Total Till date pending:</strong> <span style="color: #991b1b; font-weight: 700;">${formattedTotalPending}</span></span>
             ${activeFiltersText.length > 0 ? `<span style="margin-left: 15px; color: #4b5563;"><strong>Filters:</strong> ${activeFiltersText.join(' | ')}</span>` : ''}
           </div>
           <div>
@@ -356,6 +389,41 @@ export async function downloadHistoryPDF({
     if (filters.name && filters.name !== 'all') activeFiltersText.push(`Name: ${filters.name}`);
     if (filters.search) activeFiltersText.push(`Search: "${filters.search}"`);
 
+    // Calculate Total Till Date Pending
+    let totalPendingTillDate = 0;
+    records.forEach(r => {
+      totalPendingTillDate += parseFloat(String(r.allPendingTillDate).replace(/,/g, '')) || 0;
+    });
+    const formattedTotalPending = (Math.round(totalPendingTillDate * 100) / 100).toFixed(2).replace(/\.00$/, '');
+
+    // Calculate averages if not passed
+    let resolvedAverages = averages;
+    if (!resolvedAverages && records.length > 0) {
+      let targetSum = 0, actualSum = 0, wndSum = 0, wndotSum = 0, totalSum = 0, weekPendingSum = 0, allPendingSum = 0;
+      let count = 0;
+      records.forEach(r => {
+        targetSum += parseFloat(String(r.target).replace(/,/g, '')) || 0;
+        actualSum += parseFloat(String(r.actualWorkDone).replace(/,/g, '')) || 0;
+        wndSum += parseFloat(String(r.workNotDone).replace(/%/g, '').replace(/,/g, '')) || 0;
+        wndotSum += parseFloat(String(r.workNotDoneOnTime).replace(/%/g, '').replace(/,/g, '')) || 0;
+        totalSum += parseFloat(String(r.totalWorkDone).replace(/,/g, '')) || 0;
+        weekPendingSum += parseFloat(String(r.weekPending).replace(/,/g, '')) || 0;
+        allPendingSum += parseFloat(String(r.allPendingTillDate).replace(/,/g, '')) || 0;
+        count++;
+      });
+      if (count > 0) {
+        resolvedAverages = {
+          target: (targetSum / count).toFixed(2).replace(/\.00$/, ''),
+          actualWorkDone: (actualSum / count).toFixed(2).replace(/\.00$/, ''),
+          workNotDone: (wndSum / count).toFixed(2).replace(/\.00$/, ''),
+          workNotDoneOnTime: (wndotSum / count).toFixed(2).replace(/\.00$/, ''),
+          totalWorkDone: (totalSum / count).toFixed(2).replace(/\.00$/, ''),
+          weekPending: (weekPendingSum / count).toFixed(2).replace(/\.00$/, ''),
+          allPendingTillDate: (allPendingSum / count).toFixed(2).replace(/\.00$/, ''),
+        };
+      }
+    }
+
     // Table Headers
     const head = [
       [
@@ -410,16 +478,16 @@ export async function downloadHistoryPDF({
     });
 
     // Average Footer Row
-    const foot = averages && records.length > 0 ? [
+    const foot = resolvedAverages && records.length > 0 ? [
       [
         { content: 'AVERAGE:', colSpan: 4, styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
-        { content: String(averages.target), styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
-        { content: String(averages.actualWorkDone), styles: { halign: 'center', fontStyle: 'bold', textColor: [22, 101, 52] } },
-        { content: `${averages.workNotDone}%`, styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
-        { content: `${averages.workNotDoneOnTime}%`, styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
-        { content: String(averages.totalWorkDone), styles: { halign: 'center', fontStyle: 'bold', textColor: [55, 48, 163] } },
-        { content: String(averages.weekPending), styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
-        { content: String(averages.allPendingTillDate), styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
+        { content: String(resolvedAverages.target), styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
+        { content: String(resolvedAverages.actualWorkDone), styles: { halign: 'center', fontStyle: 'bold', textColor: [22, 101, 52] } },
+        { content: `${resolvedAverages.workNotDone}%`, styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
+        { content: `${resolvedAverages.workNotDoneOnTime}%`, styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
+        { content: String(resolvedAverages.totalWorkDone), styles: { halign: 'center', fontStyle: 'bold', textColor: [55, 48, 163] } },
+        { content: String(resolvedAverages.weekPending), styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
+        { content: String(resolvedAverages.allPendingTillDate), styles: { halign: 'center', fontStyle: 'bold', textColor: [17, 24, 39] } },
         { content: '', styles: { halign: 'center' } },
       ]
     ] : undefined;
@@ -493,9 +561,9 @@ export async function downloadHistoryPDF({
         doc.setFontSize(7.5);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(107, 114, 128);
-        let metaText = `Total Records: ${records.length}`;
+        let metaText = `Total Records: ${records.length}   |   Total Till date pending: ${formattedTotalPending}`;
         if (activeFiltersText.length > 0) {
-          metaText += `  |  Filters: ${activeFiltersText.join(' | ')}`;
+          metaText += `   |   Filters: ${activeFiltersText.join(' | ')}`;
         }
         doc.text(metaText, 10, 25);
         doc.text(`Generated: ${generatedTime}`, pageWidth - 10, 25, { align: 'right' });
