@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Layers, FileSpreadsheet, FolderGit2 } from 'lucide-react';
-import { CATEGORY_LABELS, CATEGORY_KEYS } from '../utils/categorize';
+import { CATEGORY_KEYS } from '../utils/categorize';
+import { useAuth } from '../contexts/AuthContext';
+import { getVisibleCategories } from '../utils/reportAccess';
 
 const ICONS = {
   [CATEGORY_KEYS.MIS]: FileSpreadsheet,
@@ -23,11 +25,25 @@ const CategoryTabs = ({
   counts = null,
   className = '',
 }) => {
+  const { user } = useAuth();
+  const categories = getVisibleCategories(user, counts);
+  const permittedCategory = categories.some(({ key }) => key === activeCategory)
+    ? activeCategory
+    : categories[0]?.key;
+
+  useEffect(() => {
+    if (permittedCategory && permittedCategory !== activeCategory) {
+      onSelectCategory?.(permittedCategory);
+    }
+  }, [permittedCategory, activeCategory, onSelectCategory]);
+
+  if (categories.length === 0) return null;
+
   return (
     <div className={`w-full bg-white rounded-xl border border-gray-200 p-1.5 sm:p-2 shadow-sm ${className}`}>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 sm:gap-2">
-        {CATEGORY_LABELS.map(({ key, label }) => {
-          const isActive = activeCategory === key;
+        {categories.map(({ key, label }) => {
+          const isActive = permittedCategory === key;
           const Icon = ICONS[key] || Layers;
           const count = counts ? counts[key] : null;
 

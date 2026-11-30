@@ -29,6 +29,7 @@ import { categorizeByBasis, CATEGORY_KEYS } from "../../utils/categorize";
 import DepartmentTopPerformerComparison from "./components/DepartmentTopPerformerComparison";
 import OverallTopPerformersReport from "./components/OverallTopPerformersReport";
 import { fetchMultipleSheets } from "../../services/sheetService";
+import { getDepartmentRankingEmployees } from "../../utils/reportAccess";
 
 const PALETTE = [
   "#6366f1", "#10b981", "#f59e0b", "#ef4444", "#06b6d4",
@@ -429,7 +430,7 @@ const DepartmentDashboard = () => {
   }, [rawLiveRows, rawHistoryRows]);
 
   // Compute active employees dynamically according to selected week
-  const employees = useMemo(() => {
+  const allWeekEmployees = useMemo(() => {
     let activeRows = [];
 
     if (selectedWeekKey === "live" || (!selectedWeekKey && rawLiveRows.length > 0)) {
@@ -473,7 +474,7 @@ const DepartmentDashboard = () => {
 
     if (!activeRows || activeRows.length === 0) return [];
 
-    const parsedData = activeRows
+    return activeRows
       .filter((row) => row[2] && String(row[2]).trim() !== "")
       .map((row, index) => {
         const empName = row[2] ? String(row[2]).trim() : "Unknown";
@@ -520,21 +521,25 @@ const DepartmentDashboard = () => {
         };
       });
 
+  }, [selectedWeekKey, rawLiveRows, rawHistoryRows, masterMaps]);
+
+  // Keep personal tables and totals restricted independently of peer rankings.
+  const employees = useMemo(() => {
     const isAdmin = user && (user.role === "admin" || user.role === "superadmin");
     const isHod = user && user.role === "hod";
     const lowerName = (user?.name || "").toLowerCase().trim();
     const lowerId = (user?.id || "").toLowerCase().trim();
 
     return isAdmin
-      ? parsedData
+      ? allWeekEmployees
       : isHod
-      ? parsedData.filter((emp) => {
+      ? allWeekEmployees.filter((emp) => {
           const empLowerName = emp.name.toLowerCase().trim();
           const empManager = masterMaps.reportedByMap[empLowerName] || "";
           return empLowerName === lowerName || empManager === lowerName || empManager === lowerId;
         })
-      : parsedData.filter((emp) => emp.name.toLowerCase().trim() === lowerName);
-  }, [selectedWeekKey, rawLiveRows, rawHistoryRows, masterMaps, user]);
+      : allWeekEmployees.filter((emp) => emp.name.toLowerCase().trim() === lowerName);
+  }, [allWeekEmployees, masterMaps, user]);
 
   // Category counts across all employees
   const categoryCounts = useMemo(() => {
@@ -564,17 +569,34 @@ const DepartmentDashboard = () => {
     });
   }, [employees, selectedCategory]);
 
-  const allEmployeesWithStats = useMemo(
-    () =>
-      employees
-        .filter((emp) => emp.incentiveCategory)
-        .map((emp) => {
+  const rankingEmployees = useMemo(
+    () => getDepartmentRankingEmployees(allWeekEmployees, employees, user, {
+      category: selectedCategory,
+      department: selectedDepartment,
+      firm: selectedFirm,
+      incentiveCategory: selectedIncentiveCategory,
+    }).map((emp) => {
           const completionPct =
             emp.target > 0 ? Math.round((emp.actualWorkDone / emp.target) * 100) : emp.actualWorkDone > 0 ? 100 : 0;
           return { ...emp, completionPct };
         }),
-    [employees]
+    [allWeekEmployees, employees, user, selectedCategory, selectedDepartment, selectedFirm, selectedIncentiveCategory]
   );
+
+  const rankingHistoryRecords = useMemo(() => {
+    const enriched = historyRecords.map((record) => ({
+      ...record,
+      department: findInMap(masterMaps.departmentMap, record.name),
+      firm: findInMap(masterMaps.firmMap, record.name),
+      incentiveCategory: findInMap(masterMaps.incentiveMap, record.name),
+    }));
+    return getDepartmentRankingEmployees(enriched, employees, user, {
+      category: selectedCategory,
+      department: selectedDepartment,
+      firm: selectedFirm,
+      incentiveCategory: selectedIncentiveCategory,
+    });
+  }, [historyRecords, masterMaps, employees, user, selectedCategory, selectedDepartment, selectedFirm, selectedIncentiveCategory]);
 
   const employeesWithStats = useMemo(
     () =>
@@ -674,7 +696,7 @@ const DepartmentDashboard = () => {
     return Object.values(byDept)
       .map((d) => {
         const completionPct = d.target > 0 ? Math.round((d.actual / d.target) * 100) : d.actual > 0 ? 100 : 0;
-        const topPerformer = [...d.employees].sort((a, b) => {
+        const topPerformer = rankingEmployees.filter((emp) => emp.department === d.department).sort((a, b) => {
           const aDone100 = (a.completionPct || 0) >= 100;
           const bDone100 = (b.completionPct || 0) >= 100;
           if (aDone100 !== bDone100) return aDone100 ? -1 : 1;
@@ -691,7 +713,7 @@ const DepartmentDashboard = () => {
         return { ...d, completionPct, topPerformer };
       })
       .sort((a, b) => b.staffCount - a.staffCount);
-  }, [scopedEmployees]);
+  }, [scopedEmployees, rankingEmployees]);
 
   const overallStats = useMemo(() => {
     const totalStaff = scopedEmployees.length;
@@ -905,7 +927,7 @@ const DepartmentDashboard = () => {
 
       {/* Overall Top Performers Leaderboard Report */}
       <OverallTopPerformersReport
-        employees={employeesWithStats.length > 0 ? employeesWithStats : allEmployeesWithStats}
+        employees={rankingEmployees}
         selectedWeekLabel={activeWeekInfo.label}
         isLiveWeek={activeWeekInfo.isLive}
         onSelectStaff={(staff) => setSelectedStaff(staff)}
@@ -1162,8 +1184,8 @@ const DepartmentDashboard = () => {
 
       {/* 4. Weekly Top Performer Comparison (Department-wise: Last Week vs Current Week) */}
       <DepartmentTopPerformerComparison
-        currentEmployees={allEmployeesWithStats}
-        historyRecords={historyRecords}
+        currentEmployees={rankingEmployees}
+        historyRecords={rankingHistoryRecords}
         departmentMap={masterMaps.departmentMap}
         imageMap={masterMaps.imageMap}
         designationMap={masterMaps.designationMap}
